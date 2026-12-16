@@ -10,7 +10,13 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 
 import custom_components.dtek.coordinator as coordinator_module
 from custom_components.dtek.api.client import DTEK_TIMEZONE, parse_group_schedule
-from custom_components.dtek.api.exceptions import DtekConnectionError, DtekCsrfError, DtekError, DtekRateLimitError
+from custom_components.dtek.api.exceptions import (
+    DtekAuthError,
+    DtekConnectionError,
+    DtekCsrfError,
+    DtekError,
+    DtekRateLimitError,
+)
 from custom_components.dtek.api.models import (
     DtekAddressLookupResult,
     DtekCabinetProfile,
@@ -190,6 +196,113 @@ async def test_public_portal_recovers_after_partial_update() -> None:
     assert recovered.outage_data_available is True
     assert recovered.power_expected is False
     assert recovered.current_outage == event
+
+
+@pytest.mark.asyncio
+async def test_failed_updates_keep_last_outage_snapshot_until_tolerance_exceeded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tolerated failures keep availability and preserve the successful fetch time."""
+    client = MagicMock()
+    client.async_get_cabinet_profile = AsyncMock(return_value=None)
+    client.raise_if_portal_cooling_down = MagicMock()
+    client.group_schedule = None
+    client.async_get_group_schedule = AsyncMock(side_effect=[[], DtekConnectionError("offline")])
+    coordinator = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2")
+    clock = FrozenDateTime
+    monkeypatch.setattr(coordinator_module, "datetime", clock)
+
+    fresh = await coordinator._async_update_data()
+    clock.current += timedelta(minutes=5)
+    for count in range(1, 4):
+        client.async_get_group_schedule.side_effect = DtekConnectionError("offline")
+        stale = await coordinator._async_update_data()
+        assert stale.outage_data_available is True
+        assert stale.last_updated == fresh.last_updated
+        assert coordinator.consecutive_outage_failures == count
+
+    with pytest.raises(UpdateFailed, match="offline"):
+        await coordinator._async_update_data()
+    assert coordinator.consecutive_outage_failures == 4
+
+
+@pytest.mark.asyncio
+async def test_zero_tolerance_and_first_refresh_failure_keep_existing_behavior() -> None:
+    """No snapshot or zero tolerance leaves outages unavailable on the first error."""
+    client = MagicMock()
+    client.async_get_cabinet_profile = AsyncMock(return_value=None)
+    client.raise_if_portal_cooling_down = MagicMock()
+    client.async_get_group_schedule = AsyncMock(side_effect=DtekConnectionError("offline"))
+    first = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2")
+    with pytest.raises(UpdateFailed):
+        await first._async_update_data()
+
+    client.async_get_group_schedule = AsyncMock(return_value=[])
+    client.group_schedule = []
+    coordinator = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2", failed_updates_tolerance=0)
+    await coordinator._async_update_data()
+    client.async_get_group_schedule.side_effect = DtekConnectionError("offline")
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_success_resets_failure_count_and_stale_events_use_current_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh result resets failures and stale events are evaluated at the current time."""
+    client = MagicMock()
+    client.async_get_cabinet_profile = AsyncMock(return_value=None)
+    client.raise_if_portal_cooling_down = MagicMock()
+    clock = FrozenDateTime
+    monkeypatch.setattr(clock, "current", datetime(2026, 12, 11, 9, 30, tzinfo=DTEK_TIMEZONE))
+    monkeypatch.setattr(coordinator_module, "datetime", clock)
+    event = DtekOutageEvent(
+        start=clock.current - timedelta(minutes=30),
+        end=clock.current + timedelta(minutes=30),
+        outage_type="emergency",
+        description="Fixture outage",
+    )
+    client.async_get_group_schedule = AsyncMock(side_effect=[[event], DtekConnectionError("offline"), [event]])
+    coordinator = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2")
+
+    fresh = await coordinator._async_update_data()
+    assert fresh.current_outage == event
+    for _ in range(2):
+        client.async_get_group_schedule.side_effect = DtekConnectionError("offline")
+        await coordinator._async_update_data()
+    assert coordinator.consecutive_outage_failures == 2
+
+    client.async_get_group_schedule.side_effect = None
+    client.async_get_group_schedule.return_value = [event]
+    clock.current = event.end + timedelta(minutes=1)
+    recovered = await coordinator._async_update_data()
+    assert coordinator.consecutive_outage_failures == 0
+    assert recovered.current_outage is None
+    assert recovered.power_expected is True
+
+    client.async_get_group_schedule.side_effect = DtekConnectionError("offline")
+    for _ in range(3):
+        stale = await coordinator._async_update_data()
+    assert stale.outage_data_available is True
+    assert stale.current_outage is None
+    assert stale.power_expected is True
+
+
+@pytest.mark.asyncio
+async def test_portal_cooldown_counts_as_tolerated_failure() -> None:
+    """The shared local cooldown uses the same stale data tolerance as fetch errors."""
+    client = MagicMock()
+    client.async_get_cabinet_profile = AsyncMock(return_value=None)
+    client.raise_if_portal_cooling_down = MagicMock()
+    client.async_get_group_schedule = AsyncMock(return_value=[])
+    coordinator = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2")
+    await coordinator._async_update_data()
+    client.raise_if_portal_cooling_down.side_effect = DtekRateLimitError("requests paused")
+
+    stale = await coordinator._async_update_data()
+
+    assert stale.outage_data_available is True
+    assert coordinator.consecutive_outage_failures == 1
+    client.async_get_group_schedule.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -826,11 +939,32 @@ async def test_coordinator_requests_reauth_for_rejected_configured_csrf_cookie()
     client.group_schedule = None
     client.has_csrf_cookie = True
     client.raise_if_portal_cooling_down = MagicMock()
-    client.async_get_group_schedule = AsyncMock(side_effect=DtekCsrfError("rejected"))
+    client.async_get_group_schedule = AsyncMock(return_value=[])
     coordinator = DtekDataUpdateCoordinator(hass=MagicMock(), client=client, group="GPV1.2")
+    await coordinator._async_update_data()
+    client.async_get_group_schedule.side_effect = DtekCsrfError("rejected")
 
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
+    assert coordinator.consecutive_outage_failures == 0
+
+
+@pytest.mark.asyncio
+async def test_cabinet_auth_failure_is_not_tolerated_after_cached_outages() -> None:
+    """An expired cabinet session remains an immediate reauthentication error."""
+    client = MagicMock()
+    client.async_get_group_schedule = AsyncMock(return_value=[])
+    client.async_get_cabinet_profile = AsyncMock(
+        side_effect=[DtekCabinetProfile(meter_serial="fixture-meter"), DtekAuthError("expired")]
+    )
+    coordinator = DtekDataUpdateCoordinator(
+        hass=MagicMock(), client=client, group="GPV1.2", cabinet_token="fixture-token", cabinet_account="fixture"
+    )
+    await coordinator._async_update_data()
+
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+    assert coordinator.consecutive_outage_failures == 0
 
 
 @pytest.mark.asyncio

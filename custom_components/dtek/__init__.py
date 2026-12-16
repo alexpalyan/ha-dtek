@@ -21,6 +21,7 @@ from .const import (
     CONF_CSRF_COOKIE,
     CONF_DSO,
     CONF_EIC,
+    CONF_FAILED_UPDATES_TOLERANCE,
     CONF_GROUP,
     CONF_HOUSE_NUMBER,
     CONF_HOUSE_UPDATE_INTERVAL,
@@ -29,6 +30,7 @@ from .const import (
     CONF_STREET,
     CONF_UPDATE_INTERVAL,
     DEFAULT_DSO,
+    DEFAULT_FAILED_UPDATES_TOLERANCE,
     DEFAULT_HOUSE_UPDATE_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     PLATFORMS,
@@ -149,6 +151,7 @@ async def _async_setup_with_client(hass: HomeAssistant, entry: DtekConfigEntry, 
         int(DEFAULT_HOUSE_UPDATE_INTERVAL.total_seconds() / 60),
     )
     house_update_interval = timedelta(minutes=house_interval_minutes)
+    failed_updates_tolerance = entry.options.get(CONF_FAILED_UPDATES_TOLERANCE, DEFAULT_FAILED_UPDATES_TOLERANCE)
 
     coordinator = DtekDataUpdateCoordinator(
         hass=hass,
@@ -164,6 +167,7 @@ async def _async_setup_with_client(hass: HomeAssistant, entry: DtekConfigEntry, 
         cabinet_site=cabinet_site,
         update_interval=scan_interval,
         house_update_interval=house_update_interval,
+        failed_updates_tolerance=failed_updates_tolerance,
     )
 
     await coordinator.async_config_entry_first_refresh()

@@ -45,6 +45,8 @@ async def async_get_config_entry_diagnostics(
             "total_events_count": len(coordinator.data.events),
             "flags": coordinator.data.flags,
             "last_updated": coordinator.data.last_updated.isoformat(),
+            "consecutive_outage_failures": coordinator.consecutive_outage_failures,
+            "failed_updates_tolerance": coordinator.failed_updates_tolerance,
         }
 
     return {

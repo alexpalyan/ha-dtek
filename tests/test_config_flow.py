@@ -546,13 +546,30 @@ async def test_options_flow_house_interval_default_and_range() -> None:
     defaults = {marker.schema: marker.default() for marker in schema.schema}
     assert defaults[CONF_UPDATE_INTERVAL] == 5
     assert defaults[CONF_HOUSE_UPDATE_INTERVAL] == 15
+    assert defaults["failed_updates_tolerance"] == 3
 
     for value in (5, 60):
-        assert schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: value})[CONF_HOUSE_UPDATE_INTERVAL] == value
+        assert (
+            schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: value, "failed_updates_tolerance": 3})[
+                CONF_HOUSE_UPDATE_INTERVAL
+            ]
+            == value
+        )
     with pytest.raises(vol.Invalid):
-        schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 4})
+        schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 4, "failed_updates_tolerance": 3})
     with pytest.raises(vol.Invalid):
-        schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 61})
+        schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 61, "failed_updates_tolerance": 3})
+
+    for value in (0, 10):
+        assert (
+            schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 15, "failed_updates_tolerance": value})[
+                "failed_updates_tolerance"
+            ]
+            == value
+        )
+    for value in (-1, 11):
+        with pytest.raises(vol.Invalid):
+            schema({CONF_UPDATE_INTERVAL: 5, CONF_HOUSE_UPDATE_INTERVAL: 15, "failed_updates_tolerance": value})
 
 
 @pytest.mark.asyncio

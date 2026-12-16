@@ -85,9 +85,10 @@
           "password": "Пароль нового кабінету (лише якщо змінено)",
           "update_interval": "Інтервал перевірки графіка (хвилини)",
           "house_update_interval": "Інтервал оновлення стану будинку (хвилини)",
+          "failed_updates_tolerance": "Скільки невдалих оновлень підряд зберігати останні дані",
           "csrf_cookie": "Замінити доступ до порталу (необов'язково)"
         },
-        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here."}
+        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here.", "failed_updates_tolerance": "0 = сенсори стають недоступними після першої невдачі"}
       }
     },
     "error": {

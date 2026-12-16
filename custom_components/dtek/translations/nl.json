@@ -85,9 +85,10 @@
           "password": "Nieuw portaalwachtwoord (alleen indien gewijzigd)",
           "update_interval": "Schema controle-interval (minuten)",
           "house_update_interval": "Interval huisstatus (minuten)",
+          "failed_updates_tolerance": "Laatste gegevens behouden bij dit aantal mislukte updates",
           "csrf_cookie": "Portaltoegang vervangen (optioneel)"
         },
-        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here."}
+        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here.", "failed_updates_tolerance": "0 = entiteiten worden bij de eerste mislukte update onbeschikbaar"}
       }
     },
     "error": {

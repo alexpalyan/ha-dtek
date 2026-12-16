@@ -20,6 +20,7 @@ from .api import (
     DtekConnectionError,
     DtekCsrfError,
     DtekError,
+    DtekGroupSchedule,
     DtekOutageEvent,
     DtekRateLimitError,
     DtekState,
@@ -31,6 +32,7 @@ from .api import (
 )
 from .const import (
     CABINET_DEFAULT_SITE,
+    DEFAULT_FAILED_UPDATES_TOLERANCE,
     DEFAULT_HOUSE_UPDATE_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     PORTAL_REQUEST_SPACING,
@@ -95,6 +97,7 @@ class DtekDataUpdateCoordinator(DataUpdateCoordinator[DtekState]):
         cabinet_site: str = CABINET_DEFAULT_SITE,
         update_interval: timedelta = DEFAULT_SCAN_INTERVAL,
         house_update_interval: timedelta = DEFAULT_HOUSE_UPDATE_INTERVAL,
+        failed_updates_tolerance: int = DEFAULT_FAILED_UPDATES_TOLERANCE,
     ) -> None:
         """Initialize coordinator."""
         super().__init__(
@@ -116,6 +119,19 @@ class DtekDataUpdateCoordinator(DataUpdateCoordinator[DtekState]):
         self._last_cabinet_profile: DtekCabinetProfile | None = None
         self._cabinet_refresh_succeeded = False
         self.house_update_interval = house_update_interval
+        self.failed_updates_tolerance = failed_updates_tolerance
+        self.consecutive_outage_failures = 0
+        self._last_successful_outages: (
+            tuple[
+                dict[str, bool],
+                list[DtekOutageEvent],
+                list[DtekOutageEvent],
+                datetime | None,
+                DtekGroupSchedule | None,
+                datetime,
+            ]
+            | None
+        ) = None
         self._cached_house_lookup: DtekAddressLookupResult | None = None
         self._cached_house_lookup_address: tuple[str, str] | None = None
         self._last_house_lookup_success: datetime | None = None
@@ -178,24 +194,45 @@ class DtekDataUpdateCoordinator(DataUpdateCoordinator[DtekState]):
                 self.house_number = profile.house_number
 
         outage_data_available = True
+        stale_outages = False
         try:
             flags, events, house_events, portal_data_updated = await self._async_fetch_outages(profile)
-        except DtekCsrfError as err:
-            if self.client.has_csrf_cookie:
-                raise ConfigEntryAuthFailed("DTEK portal rejected the saved CSRF cookie; please reconnect") from err
-            raise UpdateFailed(f"DTEK API error: {err}") from err
+            schedule = self.client.group_schedule
+            success_time = datetime.now(DTEK_TIMEZONE)
+            if self.consecutive_outage_failures:
+                _LOGGER.info(
+                    "DTEK outage data is fresh again after %d failed update(s)", self.consecutive_outage_failures
+                )
+            self.consecutive_outage_failures = 0
+            self._last_successful_outages = (flags, events, house_events, portal_data_updated, schedule, success_time)
         except DtekError as err:
-            if not self._cabinet_refresh_succeeded:
+            if isinstance(err, DtekCsrfError) and self.client.has_csrf_cookie:
+                raise ConfigEntryAuthFailed("DTEK portal rejected the saved CSRF cookie; please reconnect") from err
+            self.consecutive_outage_failures += 1
+            cached = self._last_successful_outages
+            if cached is not None and self.consecutive_outage_failures <= self.failed_updates_tolerance:
+                flags, events, house_events, portal_data_updated, schedule, success_time = cached
+                stale_outages = True
+                _LOGGER.warning(
+                    "DTEK outage update failed (%s); keeping data from %s (failure %d of %d)",
+                    type(err).__name__,
+                    success_time.isoformat(),
+                    self.consecutive_outage_failures,
+                    self.failed_updates_tolerance,
+                )
+            elif not self._cabinet_refresh_succeeded:
                 if isinstance(err, DtekRateLimitError):
                     raise UpdateFailed(f"DTEK rate limit hit: {err}") from err
                 if isinstance(err, DtekConnectionError):
                     raise UpdateFailed(f"Cannot connect to DTEK portal: {err}") from err
                 raise UpdateFailed(f"DTEK API error: {err}") from err
-            _LOGGER.warning("DTEK outage data unavailable; cabinet data remains available (%s)", type(err).__name__)
-            outage_data_available = False
-            flags, events, house_events, portal_data_updated = {}, [], [], None
+            else:
+                _LOGGER.warning("DTEK outage data unavailable; cabinet data remains available (%s)", type(err).__name__)
+                outage_data_available = False
+                flags, events, house_events, portal_data_updated = {}, [], [], None
 
-        schedule = self.client.group_schedule if outage_data_available else None
+        if not stale_outages and not outage_data_available:
+            schedule = None
         now = datetime.now(DTEK_TIMEZONE)
         current_outage = None
         next_outage = None
@@ -226,7 +263,7 @@ class DtekDataUpdateCoordinator(DataUpdateCoordinator[DtekState]):
             current_outage=current_outage,
             next_outage=next_outage,
             events=events,
-            last_updated=now,
+            last_updated=success_time if stale_outages else now,
             portal_data_updated=portal_data_updated,
             flags=flags,
             balance=profile.balance if profile else None,

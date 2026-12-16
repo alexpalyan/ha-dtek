@@ -35,6 +35,7 @@ from .const import (
     CONF_CSRF_COOKIE,
     CONF_DSO,
     CONF_EIC,
+    CONF_FAILED_UPDATES_TOLERANCE,
     CONF_GROUP,
     CONF_HOUSE_NUMBER,
     CONF_HOUSE_UPDATE_INTERVAL,
@@ -43,11 +44,14 @@ from .const import (
     CONF_STREET,
     CONF_UPDATE_INTERVAL,
     DEFAULT_DSO,
+    DEFAULT_FAILED_UPDATES_TOLERANCE,
     DEFAULT_HOUSE_UPDATE_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_FAILED_UPDATES_TOLERANCE,
     MAX_HOUSE_UPDATE_INTERVAL_MINUTES,
     MAX_SCAN_INTERVAL_MINUTES,
+    MIN_FAILED_UPDATES_TOLERANCE,
     MIN_HOUSE_UPDATE_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
     SUPPORTED_DSOS,
@@ -687,6 +691,9 @@ class DtekOptionsFlow(config_entries.OptionsFlow):
             CONF_UPDATE_INTERVAL,
             int(DEFAULT_SCAN_INTERVAL.total_seconds() / 60),
         )
+        current_failed_tolerance = self._config_entry.options.get(
+            CONF_FAILED_UPDATES_TOLERANCE, DEFAULT_FAILED_UPDATES_TOLERANCE
+        )
         fields = {
             vol.Required(
                 CONF_UPDATE_INTERVAL,
@@ -696,6 +703,9 @@ class DtekOptionsFlow(config_entries.OptionsFlow):
                 vol.Range(min=MIN_SCAN_INTERVAL_MINUTES, max=MAX_SCAN_INTERVAL_MINUTES),
             ),
         }
+        fields[vol.Required(CONF_FAILED_UPDATES_TOLERANCE, default=current_failed_tolerance)] = vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_FAILED_UPDATES_TOLERANCE, max=MAX_FAILED_UPDATES_TOLERANCE)
+        )
         has_address = self._config_entry.data.get(CONF_CITY) and self._config_entry.data.get(CONF_STREET)
         if has_address or self._config_entry.data.get(CONF_PHONE):
             current_house_interval = self._config_entry.options.get(

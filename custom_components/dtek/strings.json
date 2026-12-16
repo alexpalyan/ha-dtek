@@ -85,9 +85,10 @@
           "password": "New portal password (only if changed)",
           "update_interval": "Schedule check interval (minutes)",
           "house_update_interval": "House status interval (minutes)",
+          "failed_updates_tolerance": "Keep last data for this many failed updates",
           "csrf_cookie": "Replace portal access (optional)"
         },
-        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here."}
+        "data_description": {"csrf_cookie": "Open the outages page in a browser, DevTools → Network → any `ajax` request → Copy as cURL, paste here.", "failed_updates_tolerance": "0 = mark entities unavailable on the first failed update"}
       }
     },
     "error": {

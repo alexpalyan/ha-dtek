@@ -226,6 +226,7 @@ async def test_calendar_rejects_retained_state_after_failed_refresh(
         group="GPV1.2",
         cabinet_token="test_token" if cabinet_enabled else None,
         cabinet_account="test_account" if cabinet_enabled else None,
+        failed_updates_tolerance=0,
     )
     coordinator.data = await coordinator._async_update_data()
     coordinator.last_update_success = True

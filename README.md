@@ -185,6 +185,10 @@ actual period rounds up to a multiple of the schedule interval. The refresh butt
 both immediately. These intervals are separate from Home Assistant's automatic
 setup retries.
 
+After a failed outage update, the integration keeps showing the last data for up
+to the configured number of failures (default 3; set to 0 to disable). The
+“Last update” sensor shows when that data was actually fetched.
+
 If the public portal returns HTTP 403, HTTP 429, or a recognized Incapsula security
 page (sometimes with HTTP 200), ha-dtek pauses portal requests for **15 minutes**.
 The pause is shared by entries using the same portal and Home Assistant HTTP

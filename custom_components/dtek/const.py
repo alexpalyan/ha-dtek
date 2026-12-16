@@ -16,6 +16,7 @@ CONF_HOUSE_NUMBER: Final = "house_number"
 CONF_GROUP: Final = "group"
 CONF_UPDATE_INTERVAL: Final = "update_interval"
 CONF_HOUSE_UPDATE_INTERVAL: Final = "house_update_interval"
+CONF_FAILED_UPDATES_TOLERANCE: Final = "failed_updates_tolerance"
 CONF_PHONE: Final = "phone"
 CONF_PASSWORD: Final = "password"
 CONF_ACCOUNT: Final = "account"
@@ -38,6 +39,10 @@ DEFAULT_DSO: Final = "dtek-dnem"
 MIN_SCAN_INTERVAL_MINUTES: Final = 5
 MAX_SCAN_INTERVAL_MINUTES: Final = 60
 DEFAULT_HOUSE_UPDATE_INTERVAL: Final = timedelta(minutes=15)
+# Number of consecutive failed outage updates tolerated.
+DEFAULT_FAILED_UPDATES_TOLERANCE: Final = 3
+MIN_FAILED_UPDATES_TOLERANCE: Final = 0
+MAX_FAILED_UPDATES_TOLERANCE: Final = 10
 MIN_HOUSE_UPDATE_INTERVAL_MINUTES: Final = 5
 MAX_HOUSE_UPDATE_INTERVAL_MINUTES: Final = 60
 PORTAL_REQUEST_SPACING: Final = timedelta(seconds=1)
