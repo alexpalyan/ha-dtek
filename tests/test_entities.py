@@ -92,6 +92,7 @@ def test_dtek_sensors() -> None:
         power_expected=True,
         current_outage=current_outage,
         next_outage=next_outage,
+        restore_time=current_outage.end,
         portal_data_updated=datetime(2026, 12, 10, 11, 6, tzinfo=DTEK_TIMEZONE),
     )
 

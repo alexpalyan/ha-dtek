@@ -47,7 +47,7 @@ SENSOR_DESCRIPTIONS: tuple[DtekSensorEntityDescription, ...] = (
         translation_key="restore_time",
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:clock-check-outline",
-        value_fn=lambda state: state.current_outage.end if state.current_outage else None,
+        value_fn=lambda state: state.restore_time,
     ),
     DtekSensorEntityDescription(
         key="outage_reason",

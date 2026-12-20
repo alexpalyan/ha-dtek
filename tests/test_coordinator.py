@@ -434,6 +434,83 @@ async def test_active_house_outage_wins_over_schedule(house_starts_later: bool) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("house_delta", "schedule_ranges", "expected_delta"),
+    [
+        (
+            timedelta(hours=3, minutes=10),
+            [(timedelta(hours=2), timedelta(hours=8, minutes=30))],
+            timedelta(hours=8, minutes=30),
+        ),
+        (timedelta(hours=9), [(timedelta(hours=2), timedelta(hours=8))], timedelta(hours=9)),
+        (
+            timedelta(hours=5),
+            [(timedelta(hours=2), timedelta(hours=4)), (timedelta(hours=6), timedelta(hours=8))],
+            timedelta(hours=5),
+        ),
+        (timedelta(hours=4), [(timedelta(hours=3), timedelta(hours=8))], timedelta(hours=8)),
+        (timedelta(hours=5), [(timedelta(hours=3), timedelta(hours=7))], timedelta(hours=7)),
+        (
+            timedelta(hours=3),
+            [
+                (timedelta(hours=2), timedelta(hours=4)),
+                (timedelta(hours=4), timedelta(hours=5)),
+                (timedelta(hours=5), timedelta(hours=8)),
+            ],
+            timedelta(hours=8),
+        ),
+        (timedelta(hours=3), [], timedelta(hours=3)),
+    ],
+)
+async def test_restore_time_follows_overlapping_outages(
+    house_delta: timedelta,
+    schedule_ranges: list[tuple[timedelta, timedelta]],
+    expected_delta: timedelta,
+) -> None:
+    now = datetime.now(DTEK_TIMEZONE)
+    house = DtekHouseInfo(
+        house_num="1",
+        start_date=(now - timedelta(minutes=30)).strftime("%H:%M %d.%m.%Y"),
+        end_date=(now + house_delta).strftime("%H:%M %d.%m.%Y"),
+        outage_type="2",
+        sub_type="House outage",
+        sub_type_reason=["Test reason"],
+    )
+    schedules = [
+        DtekOutageEvent(now + start, now + end, "planned", f"Schedule {index}")
+        for index, (start, end) in enumerate(schedule_ranges)
+    ]
+    client = MagicMock()
+    client.async_get_home_numbers = AsyncMock(return_value=DtekAddressLookupResult(result=True, houses={"1": house}))
+    client.async_get_group_schedule = AsyncMock(return_value=schedules)
+    state = await DtekDataUpdateCoordinator(
+        MagicMock(), client, "GPV1.2", city="Synthetic City", street="Synthetic Street", house_number="1"
+    )._async_update_data()
+    assert state.current_outage is not None
+    assert state.current_outage.description == "House outage"
+    assert state.restore_time.replace(second=0, microsecond=0) == now.replace(second=0, microsecond=0) + expected_delta
+
+
+@pytest.mark.asyncio
+async def test_schedule_only_restore_time_and_no_current_restore_time() -> None:
+    now = datetime.now(DTEK_TIMEZONE)
+    schedule = DtekOutageEvent(now - timedelta(minutes=1), now + timedelta(hours=2), "planned", "Schedule")
+    client = MagicMock()
+    client.async_get_home_numbers = AsyncMock(return_value=DtekAddressLookupResult(result=True))
+    client.async_get_group_schedule = AsyncMock(return_value=[schedule])
+    state = await DtekDataUpdateCoordinator(MagicMock(), client, "GPV1.2")._async_update_data()
+    assert state.current_outage == schedule
+    assert state.restore_time == schedule.end
+
+    future = DtekOutageEvent(now + timedelta(hours=1), now + timedelta(hours=2), "planned", "Future")
+    client.async_get_group_schedule = AsyncMock(return_value=[future])
+    state = await DtekDataUpdateCoordinator(MagicMock(), client, "GPV1.2")._async_update_data()
+    assert state.current_outage is None
+    assert state.next_outage == future
+    assert state.restore_time is None
+
+
+@pytest.mark.asyncio
 async def test_schedule_is_current_after_house_outage_ends() -> None:
     now = datetime.now(DTEK_TIMEZONE)
     house = DtekHouseInfo(

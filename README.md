@@ -43,7 +43,7 @@ Be aware that it is not yet confirmed how far in advance the portal publishes a 
 - **Binary Sensor (`binary_sensor.dtek_power_expected`)**: Immediate `on`/`off` binary state indicating whether electricity is expected at your premises.
 - **Countdown Sensors**:
   - `sensor.dtek_next_outage`: Timestamp of the next expected outage.
-  - `sensor.dtek_restore_time`: Timestamp when power is scheduled to be restored.
+  - `sensor.dtek_restore_time`: Time when no known outage covers the address any more, accounting for both the address outage and queue schedule.
   - `sensor.dtek_outage_reason`: Detailed reason (e.g., *Scheduled maintenance*, *Stabilization schedule*, *Emergency repair*).
   - `sensor.dtek_group`: Associated queue group (e.g., `GPV1.2`).
 - **Calendar Platform (`calendar.dtek_outages`)**: Current and upcoming planned maintenance windows and schedule intervals; finished outages are hidden.

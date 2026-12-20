@@ -116,6 +116,7 @@ class DtekState:
     power_expected: bool | None = True
     current_outage: DtekOutageEvent | None = None
     next_outage: DtekOutageEvent | None = None
+    restore_time: datetime | None = None
     events: list[DtekOutageEvent] = field(default_factory=list)
     last_updated: datetime = field(default_factory=lambda: datetime.now(_DTEK_TIMEZONE))
     portal_data_updated: datetime | None = None

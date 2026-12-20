@@ -257,11 +257,24 @@ class DtekDataUpdateCoordinator(DataUpdateCoordinator[DtekState]):
                 next_outage = event
                 break
 
+        restore_time = None
+        if current_outage is not None:
+            restore_time = current_outage.end
+            while True:
+                extended = max(
+                    (event.end for event in events if event.start <= restore_time < event.end),
+                    default=restore_time,
+                )
+                if extended == restore_time:
+                    break
+                restore_time = extended
+
         return DtekState(
             group=self.group,
             power_expected=(current_outage is None) if outage_data_available else None,
             current_outage=current_outage,
             next_outage=next_outage,
+            restore_time=restore_time,
             events=events,
             last_updated=success_time if stale_outages else now,
             portal_data_updated=portal_data_updated,
