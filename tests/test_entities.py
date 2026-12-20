@@ -73,7 +73,7 @@ def test_power_expected_binary_sensor() -> None:
 
 def test_dtek_sensors() -> None:
     """Test all sensor values."""
-    now = datetime.now()
+    now = datetime.now(DTEK_TIMEZONE)
     current_outage = DtekOutageEvent(
         start=datetime.now(DTEK_TIMEZONE) - timedelta(minutes=10),
         end=datetime.now(DTEK_TIMEZONE) + timedelta(hours=1),
@@ -169,7 +169,7 @@ async def test_entity_availability_during_partial_update_and_recovery() -> None:
     assert cabinet_sensor.native_value == "test_meter"
     assert calendar.available is False
     assert calendar.event is None
-    now = datetime.now()
+    now = datetime.now(DTEK_TIMEZONE)
     with pytest.raises(HomeAssistantError, match="outage data is unavailable"):
         await calendar.async_get_events(MagicMock(), now, now + timedelta(days=1))
 
@@ -267,7 +267,7 @@ def test_cabinet_sensors_only_created_when_data_available() -> None:
 @pytest.mark.asyncio
 async def test_calendar_events() -> None:
     """Test calendar entity upcoming and range events."""
-    now = datetime.now()
+    now = datetime.now(DTEK_TIMEZONE)
     event1 = DtekOutageEvent(
         start=now + timedelta(days=1, hours=10),
         end=now + timedelta(days=1, hours=17),

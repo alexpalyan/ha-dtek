@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import DTEK_TIMEZONE
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import DtekDataUpdateCoordinator
 
@@ -76,9 +77,9 @@ class DtekOutageCalendarEntity(CoordinatorEntity[DtekDataUpdateCoordinator], Cal
         if not self.available:
             return None
 
-        # Return current outage if active, else next outage
+        now = datetime.now(DTEK_TIMEZONE)
         active = self.coordinator.data.current_outage
-        if active:
+        if active and active.end > now:
             return CalendarEvent(
                 start=active.start,
                 end=active.end,
@@ -87,7 +88,7 @@ class DtekOutageCalendarEntity(CoordinatorEntity[DtekDataUpdateCoordinator], Cal
             )
 
         upcoming = self.coordinator.data.next_outage
-        if upcoming:
+        if upcoming and upcoming.end > now:
             return CalendarEvent(
                 start=upcoming.start,
                 end=upcoming.end,
@@ -108,8 +109,9 @@ class DtekOutageCalendarEntity(CoordinatorEntity[DtekDataUpdateCoordinator], Cal
             raise HomeAssistantError("DTEK outage data is unavailable")
 
         events: list[CalendarEvent] = []
+        now = datetime.now(DTEK_TIMEZONE)
         for item in self.coordinator.data.events:
-            if item.end > start_date and item.start < end_date:
+            if item.end > now and item.end > start_date and item.start < end_date:
                 events.append(
                     CalendarEvent(
                         start=item.start,
