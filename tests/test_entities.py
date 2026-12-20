@@ -11,6 +11,7 @@ from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
+import custom_components.dtek.calendar as calendar_module
 import custom_components.dtek.coordinator as coordinator_module
 from custom_components.dtek.api.client import DTEK_TIMEZONE
 from custom_components.dtek.api.exceptions import DtekConnectionError
@@ -302,6 +303,69 @@ async def test_calendar_events() -> None:
     )
     assert len(events) == 1
     assert "Network maintenance" in events[0].summary
+
+
+@pytest.mark.asyncio
+async def test_calendar_hides_finished_and_out_of_range_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 12, 20, 23, 0, tzinfo=DTEK_TIMEZONE)
+    monkeypatch.setattr(
+        calendar_module, "datetime", type("FixedDateTime", (datetime,), {"now": classmethod(lambda cls, tz=None: now)})
+    )
+    events = [
+        DtekOutageEvent(now - timedelta(hours=5), now - timedelta(hours=1), "planned", "Finished in range"),
+        DtekOutageEvent(now + timedelta(hours=1), now + timedelta(hours=2), "planned", "Future in range"),
+        DtekOutageEvent(now + timedelta(days=2), now + timedelta(days=2, hours=1), "planned", "Outside range"),
+    ]
+    coordinator = MagicMock(data=DtekState(group="GPV1.2", events=events))
+    calendar = DtekOutageCalendarEntity(coordinator, "test_entry", "GPV1.2")
+    result = await calendar.async_get_events(MagicMock(), now - timedelta(hours=2), now + timedelta(days=1))
+    assert [item.summary for item in result] == ["DTEK Outage: Future in range"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        (datetime(2026, 12, 20, 23, 0, tzinfo=DTEK_TIMEZONE), True),
+        (datetime(2026, 12, 21, 0, 30, tzinfo=DTEK_TIMEZONE), True),
+        (datetime(2026, 12, 21, 1, 0, tzinfo=DTEK_TIMEZONE), False),
+        (datetime(2026, 12, 21, 21, 0, tzinfo=DTEK_TIMEZONE), False),
+    ],
+)
+async def test_calendar_midnight_event_lifetime(monkeypatch: pytest.MonkeyPatch, now: datetime, expected: bool) -> None:
+    monkeypatch.setattr(
+        calendar_module, "datetime", type("FixedDateTime", (datetime,), {"now": classmethod(lambda cls, tz=None: now)})
+    )
+    event = DtekOutageEvent(
+        datetime(2026, 12, 20, 20, 0, tzinfo=DTEK_TIMEZONE),
+        datetime(2026, 12, 21, 1, 0, tzinfo=DTEK_TIMEZONE),
+        "planned",
+        "Midnight outage",
+    )
+    coordinator = MagicMock(data=DtekState(group="GPV1.2", events=[event], current_outage=event))
+    calendar = DtekOutageCalendarEntity(coordinator, "test_entry", "GPV1.2")
+    result = await calendar.async_get_events(MagicMock(), now - timedelta(days=1), now + timedelta(days=1))
+    assert (len(result) == 1) is expected
+    if expected:
+        assert result[0].start == event.start
+        assert result[0].end == event.end
+    else:
+        assert calendar.event is None
+
+
+@pytest.mark.asyncio
+async def test_calendar_event_skips_stale_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=DTEK_TIMEZONE)
+    monkeypatch.setattr(
+        calendar_module, "datetime", type("FixedDateTime", (datetime,), {"now": classmethod(lambda cls, tz=None: now)})
+    )
+    ended = DtekOutageEvent(now - timedelta(hours=2), now, "planned", "Ended")
+    upcoming = DtekOutageEvent(now + timedelta(hours=1), now + timedelta(hours=2), "planned", "Upcoming")
+    coordinator = MagicMock(data=DtekState(group="GPV1.2", current_outage=ended, next_outage=upcoming))
+    calendar = DtekOutageCalendarEntity(coordinator, "test_entry", "GPV1.2")
+    assert calendar.event is not None and "Upcoming" in calendar.event.summary
+    coordinator.data.next_outage = None
+    assert calendar.event is None
 
 
 def _make_entry(coordinator: Any, cabinet_enabled: bool = True) -> MagicMock:
